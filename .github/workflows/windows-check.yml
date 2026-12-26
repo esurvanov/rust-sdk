@@ -1,0 +1,30 @@
+name: windows-check
+on:
+  push:
+    branches: [tmp/windows-check]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: PR tests
+        run: cargo test -p rmcp --features client,server,transport-child-process --test test_child_process_creation_flags
+      - name: Reproduce the lost flags
+        if: always()
+        run: cargo test -p rmcp --features client,server,transport-child-process --test test_tmp_repro -- --nocapture
+      - name: Clippy
+        if: always()
+        run: cargo clippy -p rmcp --features client,server,transport-child-process --lib --test test_child_process_creation_flags -- -D warnings
+      - name: PR tests must fail without the fix
+        if: always()
+        shell: bash
+        run: |
+          sed -i 's/self.cmd.wrap(process_wrap::tokio::CreationFlags(flags));/self.cmd.command_mut().creation_flags(flags);/' crates/rmcp/src/transport/child_process.rs
+          git diff --stat; git diff --quiet && exit 1
+          if cargo test -p rmcp --features client,server,transport-child-process --test test_child_process_creation_flags; then echo "MUTANT SURVIVED"; exit 1; else echo "MUTANT CAUGHT"; fi
